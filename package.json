@@ -2,8 +2,7 @@
   "name": "mongodb-compression-reproduction",
   "private": true,
   "scripts": {
-    "repro": "UV_THREADPOOL_SIZE=1 node repro.cjs",
-    "repro:query": "UV_THREADPOOL_SIZE=1 node repro-query.cjs",
+    "repro": "node reproduce-mongodb-data-hang.mts",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

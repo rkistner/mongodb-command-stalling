@@ -21,7 +21,7 @@ const client = new MongoClient(uri, {
   compressors: compressor === "none" ? [] : ["zstd"],
   // Enable the public event used to schedule closure before the find is sent.
   monitorCommands: true,
-  // These options are not required to reproduce the hang, but makes reproduction simpler.
+  // These options are not required to reproduce the hang, but make reproduction simpler.
   retryReads: false,
   connectTimeoutMS: 1_000,
   socketTimeoutMS: 1_000,
@@ -97,9 +97,9 @@ async function main() {
       ),
     ]);
     log("Second query", outcome);
-    // Do not force-close the next query. The default pool has capacity to create
-    // another connection, so this can succeed while the original query stays hung.
-    // Success here does not prove the original operation recovered or freed its slot.
+    // Do not force-close the next query. With maxPoolSize=1, a retained checkout
+    // blocks this probe too, so bound it with cancellation. A larger pool could
+    // serve it without the original operation recovering or freeing its slot.
     closeOnFind = false;
     const subsequentSignal = AbortSignal.timeout(1_000);
     try {
