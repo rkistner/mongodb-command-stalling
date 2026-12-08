@@ -1,0 +1,112 @@
+diff --git a/lib/cmap/connection.js b/lib/cmap/connection.js
+index 2d27cbdd00f8220bdd903f8456ecdfe1d61ed08a..67c249879e532105108281a4ddd5adb81a486b53 100644
+--- a/lib/cmap/connection.js
++++ b/lib/cmap/connection.js
+@@ -398,6 +398,8 @@ class Connection extends mongo_types_1.TypedEventEmitter {
+                 zlibCompressionLevel: options.zlibCompressionLevel ?? 0
+             });
+         const buffer = bson_1.ByteUtils.concat(await finalCommand.toBin());
++        this.throwIfAborted();
++        options.signal?.throwIfAborted();
+         if (options.timeoutContext?.csotEnabled()) {
+             if (options.timeoutContext.minRoundTripTime != null &&
+                 options.timeoutContext.remainingTimeMS < options.timeoutContext.minRoundTripTime) {
+@@ -415,7 +417,28 @@ class Connection extends mongo_types_1.TypedEventEmitter {
+             this.onError(networkError);
+             throw networkError;
+         }
+-        const drainEvent = (0, utils_1.once)(this.socket, 'drain', options);
++        let removeDrainListeners = utils_1.noop;
++        const drainEvent = new Promise((resolve, reject) => {
++            const onDrain = () => resolve();
++            const onError = (error) => reject(error);
++            const onClose = () => reject(this.error ?? new error_1.MongoNetworkError(`connection ${this.id} to ${this.address} closed`));
++            const onAbort = () => reject(options.signal?.reason);
++            removeDrainListeners = () => {
++                this.socket.off('drain', onDrain);
++                this.socket.off('error', onError);
++                this.socket.off('close', onClose);
++                options.signal?.removeEventListener('abort', onAbort);
++            };
++            this.socket.once('drain', onDrain);
++            this.socket.once('error', onError);
++            this.socket.once('close', onClose);
++            options.signal?.addEventListener('abort', onAbort, { once: true });
++            // A socket can close between write() returning false and these listeners being attached.
++            if (this.socket.destroyed)
++                onClose();
++            else if (options.signal?.aborted)
++                onAbort();
++        });
+         const timeout = options?.timeoutContext?.timeoutForSocketWrite;
+         const drained = timeout ? Promise.race([drainEvent, timeout]) : drainEvent;
+         try {
+@@ -433,6 +456,7 @@ class Connection extends mongo_types_1.TypedEventEmitter {
+             throw writeError;
+         }
+         finally {
++            removeDrainListeners();
+             timeout?.clear();
+         }
+     }
+diff --git a/src/cmap/connection.ts b/src/cmap/connection.ts
+index 7823e3124fdc204d62e9ce584e095680d8da24fb..71e8c0cb95c90786f16cb9c05cc3aeb20beede6e 100644
+--- a/src/cmap/connection.ts
++++ b/src/cmap/connection.ts
+@@ -49,7 +49,6 @@ import {
+   maxWireVersion,
+   type MongoDBNamespace,
+   noop,
+-  once,
+   processTimeMS,
+   squashError,
+   uuidV4
+@@ -706,6 +705,8 @@ export class Connection extends TypedEventEmitter<ConnectionEvents> {
+           });
+ 
+     const buffer = ByteUtils.concat(await finalCommand.toBin());
++    this.throwIfAborted();
++    options.signal?.throwIfAborted();
+ 
+     if (options.timeoutContext?.csotEnabled()) {
+       if (
+@@ -728,7 +729,30 @@ export class Connection extends TypedEventEmitter<ConnectionEvents> {
+       throw networkError;
+     }
+ 
+-    const drainEvent = once<void>(this.socket, 'drain', options);
++    let removeDrainListeners = noop;
++    const drainEvent = new Promise<void>((resolve, reject) => {
++      const onDrain = () => resolve();
++      const onError = (error: Error) => reject(error);
++      const onClose = () =>
++        reject(this.error ?? new MongoNetworkError(`connection ${this.id} to ${this.address} closed`));
++      const onAbort = () => reject(options.signal?.reason);
++
++      removeDrainListeners = () => {
++        this.socket.off('drain', onDrain);
++        this.socket.off('error', onError);
++        this.socket.off('close', onClose);
++        options.signal?.removeEventListener('abort', onAbort);
++      };
++
++      this.socket.once('drain', onDrain);
++      this.socket.once('error', onError);
++      this.socket.once('close', onClose);
++      options.signal?.addEventListener('abort', onAbort, { once: true });
++
++      // A socket can close between write() returning false and these listeners being attached.
++      if (this.socket.destroyed) onClose();
++      else if (options.signal?.aborted) onAbort();
++    });
+     const timeout = options?.timeoutContext?.timeoutForSocketWrite;
+     const drained = timeout ? Promise.race([drainEvent, timeout]) : drainEvent;
+     try {
+@@ -743,6 +767,7 @@ export class Connection extends TypedEventEmitter<ConnectionEvents> {
+       }
+       throw writeError;
+     } finally {
++      removeDrainListeners();
+       timeout?.clear();
+     }
+   }

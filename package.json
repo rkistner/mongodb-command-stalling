@@ -1,0 +1,16 @@
+{
+  "name": "mongodb-compression-reproduction",
+  "private": true,
+  "scripts": {
+    "repro": "UV_THREADPOOL_SIZE=1 node repro.cjs",
+    "repro:query": "UV_THREADPOOL_SIZE=1 node repro-query.cjs",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "mongodb": "7.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
